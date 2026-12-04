@@ -1,0 +1,14 @@
+numpy
+sounddevice
+mss
+Pillow
+pyautogui
+faster-whisper
+llama-cpp-python
+openwakeword
+piper-tts
+pytesseract
+python-telegram-bot
+GitPython
+requests
+pytest
