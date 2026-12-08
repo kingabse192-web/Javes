@@ -204,6 +204,58 @@ New regression tests: `test_brain_chat_uses_stop_sequences_and_fast_path`,
 - `generate()` still allows up to `max(max_tokens, 1024)` tokens for file
   bodies; stop sequences now bound it in practice.
 
+## HUD flagship redesign (glassmorphism, post-verification round)
+
+`hud.py` was restyled in place — no content, section, ID, API call, or JS
+handler was removed (guarded by `test_hud_page_renders_and_preserves_content`).
+Design standards applied:
+
+- **Glass surfaces**: every card/console/header/approval uses
+  `backdrop-filter:blur(16px) saturate(150%)`, `1px solid rgba(255,255,255,.10)`
+  borders, `inset 0 1px 0` inner highlights and 3-4 layer soft drop shadows
+  (`--shadow-1/--shadow-2`). 12 blur declarations total; the 40+ tool chips
+  deliberately use a solid tint (no per-chip blur) to protect low-end GPUs.
+- **Controls**: gradient buttons with inset highlight, glow hover shadows,
+  `scale(0.98)` press states, `cubic-bezier(.34,1.32,.5,1)` spring easing and a
+  shimmer sweep (`::after` translateX) on Send/Approve; inputs get border-glow
+  focus rings (`0 0 0 3px` + amber outer glow).
+- **Motion**: `--ease:cubic-bezier(.2,.8,.25,1)` throughout, staggered
+  fade-in-up reveals (IntersectionObserver, 80 ms stagger, content stays
+  visible without JS), per-bubble `msg-in` entrance, existing orb/sigil
+  animations kept; full `prefers-reduced-motion` neutralisation.
+- **Background**: five ambient radial glows (mesh) + original scanlines kept.
+- **Typography**: `Inter, "Plus Jakarta Sans", Geist, system-ui...` stack
+  (zero external font requests — local-first), tightened heading tracking
+  (.42em→.3em brand, .24em→.16em section labels), balanced card padding
+  (14/16→18/20), custom thin scrollbars, `:focus-visible` rings,
+  new 640 px breakpoint (640/960 breakpoints preserved).
+- **Defect fixed (pre-existing)**: `.reset` sets `display:flex`, which beats
+  the UA `[hidden]{display:none}` rule, so the emergency-reset panel was never
+  actually hidden (original design had the same bug). Added `.reset[hidden]{
+  display:none; }`, guarded by both the pytest spec list and a real-browser
+  offsetParent check.
+
+### HUD test evidence (real server, real model)
+
+```
+.venv/bin/python -m pytest -q
+..........................................................  [100%]
+66 passed in 2.35s        (65 + new HUD page regression test)
+
+live HTTP suite (/tmp/opencode/hud_http_test.py, real hud.py on :8766):
+==== 36 passed, 0 failed ====
+  page 200 [242 ms cold / 2 ms warm, 30 KB], all design markers present,
+  zero external resources, CSRF stop/reset/approve 403s enforced,
+  emergency stop->wrong phrase denied->exact phrase reset,
+  approval round-trip approve (file deleted) + deny (file intact),
+  reflex ask "491" in 2 ms, empty message handled.
+
+node --check on extracted page JS: OK
+static perf: 26,157 B single document, 0 external requests, 0 libraries,
+  10 transitions (transform/box-shadow/border-color/filter/background only —
+  no width/height/top/left animation), 5 @keyframes, 3 small pollers.
+```
+
 ## Next action
 
 Stage 4 — universal model manager and main-brain milestones: exact-filename

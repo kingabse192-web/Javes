@@ -67,6 +67,49 @@ def test_run_terminal_actually_executes():
     assert "hello-javes" in out["stdout"]
 
 
+def test_hud_page_renders_and_preserves_content():
+    """The HUD template must format cleanly and keep every piece of existing
+    content, all element IDs, every JS handler, and the design standards."""
+    from hud import _PAGE
+
+    page = _PAGE.format(
+        caps='<div class="row">CAPS</div>', stats="<div class=\"row\">STATS</div>",
+        tools="<li>TOOL</li>", audit="<li>AUDIT</li>",
+        model_state="core online", tool_count=42, csrf="TESTTOKEN")
+
+    # existing content / sections / text
+    for text in (
+        "Javes", 'id="clock"', 'id="estop-state"', "EMERGENCY STOP",
+        "reset-panel", "RESET EMERGENCY STOP", "Authenticate &amp; Reset",
+        "GGUF brain", "Telemetry", "System", "Console", "ask anything",
+        'id="approvals"', 'id="msg"', "placeholder=\"what time is it?\"", "Send",
+        "Tools &middot; 42", "Activity", "CAPS", "STATS", "TOOL", "AUDIT",
+        'data-csrf="TESTTOKEN"',
+    ):
+        assert text in page, f"missing content: {text}"
+
+    # every JS handler the page relies on
+    for fn in ("function tick", "function bubble", "async function send",
+               "function renderApproval", "async function decideApproval",
+               "async function pollApprovals", "async function emergencyStop",
+               "async function emergencyReset", "async function pollStatus"):
+        assert fn in page, f"missing handler: {fn}"
+    for endpoint in ("/api/ask", "/api/approve", "/api/pending", "/api/status",
+                     "/api/emergency/stop", "/api/emergency/reset"):
+        assert endpoint in page, f"missing endpoint: {endpoint}"
+
+    # design standards: glass, glow borders, press states, easing, reveals,
+    # ambient background, modern type stack, reduced-motion support
+    for spec in ("backdrop-filter:blur(16px)", "rgba(255,255,255,.10)",
+                 "scale(.98)", "cubic-bezier", "IntersectionObserver",
+                 "radial-gradient", "Inter,\"Plus Jakarta Sans\",Geist",
+                 "prefers-reduced-motion",
+                 # pre-existing defect guard: author display:flex was beating
+                 # the UA [hidden] rule, so the reset panel never hid
+                 ".reset[hidden]"):
+        assert spec in page, f"missing design spec: {spec}"
+
+
 def test_permission_escalates_system_paths_and_shell_patterns():
     policy = PermissionPolicy()
     assert policy.classify("write_file", {"path": "/etc/passwd"}, Risk.MEDIUM) is Risk.DANGEROUS
