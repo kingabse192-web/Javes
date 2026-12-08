@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core.brain import extract_tool_call
+from core.brain import STOP_SEQUENCES, extract_tool_call
 from core.memory import LongTermMemory, ShortTermMemory
 from core.tool_router import ToolRouter
 from core import reflex
@@ -118,6 +118,67 @@ def test_tool_call_extraction():
     assert extract_tool_call('sure! {"tool":"get_weather","args":{"city":"Paris"}}')["args"] == {"city": "Paris"}
     assert extract_tool_call("just talking, no tools") is None
     assert extract_tool_call("{not valid json") is None
+
+
+class _FakeLLM:
+    """Records chat-completion calls and returns scripted replies."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls: list[dict] = []
+
+    def create_chat_completion(self, **kwargs):
+        self.calls.append(kwargs)
+        content = self.replies.pop(0)
+        return {"choices": [{"message": {"content": content, "role": "assistant"}}],
+                "usage": {}}
+
+
+def _fake_brain(replies, use_grammar=True):
+    from core.brain import Brain
+
+    b = Brain.__new__(Brain)  # skip model loading entirely
+    b.loaded = True
+    b.max_tokens = 64
+    b.temperature = 0.4
+    b.use_grammar = use_grammar
+    b.llm = _FakeLLM(replies)
+    return b
+
+
+def test_brain_chat_uses_stop_sequences_and_fast_path():
+    """A clean reply must terminate on the end-of-turn marker, single pass,
+    without paying the (2x slower) GBNF grammar cost."""
+    b = _fake_brain(["Hello. I am Javes.<|eot_id|>and then I kept rambling"])
+    reply = b.chat([{"role": "user", "content": "hi"}])
+    assert reply.tool_call is None
+    assert "<|eot_id|>" not in reply.text
+    assert "rambling" not in reply.text
+    assert len(b.llm.calls) == 1
+    assert b.llm.calls[0].get("stop") == list(STOP_SEQUENCES)
+    assert "grammar" not in b.llm.calls[0]
+
+
+def test_brain_chat_grammar_repairs_invalid_tool_json():
+    """If the model *attempts* a tool call but emits broken JSON, the grammar
+    retry must produce a parseable tool call."""
+    b = _fake_brain([
+        '{"tool": "get_time", "args": {',  # broken first attempt
+        '{"tool": "get_time", "args": {"what": "time"}}<|eot_id|>',
+    ])
+    reply = b.chat([{"role": "user", "content": "what time is it?"}])
+    assert reply.tool_call == {"tool": "get_time", "args": {"what": "time"}}
+    assert len(b.llm.calls) == 2
+    assert "grammar" in b.llm.calls[1]
+
+
+def test_brain_chat_valid_tool_json_skips_grammar():
+    """A valid tool call on the first pass must NOT trigger a grammar retry."""
+    b = _fake_brain(['{"tool": "get_time", "args": {"what": "time"}}'])
+    reply = b.chat([{"role": "user", "content": "time?"}])
+    assert reply.tool_call is not None
+    assert len(b.llm.calls) == 1
+    assert "grammar" not in b.llm.calls[0]
 
 
 def test_router_unknown_tool():

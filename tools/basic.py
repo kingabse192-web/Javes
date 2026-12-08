@@ -275,7 +275,9 @@ def _register_stop() -> None:
 def run_terminal(command: str, timeout: int = 60) -> dict:
     """Run a shell command. Treated as at least medium risk by the policy."""
     _register_stop()
-    proc = subprocess.Popen(command, shell=True, capture_output=True, text=True)
+    proc = subprocess.Popen(command, shell=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True)
     with _PROC_LOCK:
         _ACTIVE_PROCS.add(proc)
     try:
@@ -283,7 +285,7 @@ def run_terminal(command: str, timeout: int = 60) -> dict:
     except subprocess.TimeoutExpired:
         terminate_active_processes()
         stdout, stderr = proc.communicate(timeout=5)
-        stderr += "\n(command timed out)"
+        stderr = (stderr or "") + "\n(command timed out)"
     finally:
         with _PROC_LOCK:
             _ACTIVE_PROCS.discard(proc)

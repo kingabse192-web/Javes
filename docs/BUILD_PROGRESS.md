@@ -117,6 +117,93 @@ Live HUD integration (real local HTTP server, not a mock):
 - Process isolation for arbitrary in-process tools is cooperative only; shell
   commands are terminated as child processes on Emergency Stop.
 
+## Verification round: "can it communicate and do tasks?" (post-Stage 3)
+
+Live end-to-end testing against the real GGUF model found and fixed four
+defects that source review alone had missed:
+
+1. **Plain chat never completed.** `main.py --say "Hello..."` produced no
+   reply after 480 s (28 min CPU). Measured causes: generation runs at
+   ~1-3 s/token on this CPU, `max_tokens` was 512 per ReAct step (x4 steps),
+   no stop sequences existed, and the GBNF tool grammar was applied to *every*
+   call (~2x slower per token). Fixes in `core/brain.py`:
+   `STOP_SEQUENCES` (`<|eot_id|>`, `<|end_of_text|>`, `<|eom_id|>`) passed to
+   `create_chat_completion` in both `chat()` and `generate()`; grammar changed
+   to a **repair-only fast path** (plain pass first, grammar retry only when
+   brace-JSON fails to parse); `config.json` `brain.max_tokens` 512 -> 256;
+   system prompt rules 2/7 strengthened (brevity + authoritative memory).
+   Result: same greeting completes in **146.7 s** (verified, real model).
+2. **Every shell task crashed.** `tools/basic.py run_terminal` called
+   `subprocess.Popen(..., capture_output=True)` - `capture_output` is a
+   `subprocess.run`-only argument, so any approved shell command raised
+   `TypeError` (no test ever executed the function, only its risk
+   classification). Fixed to `stdout/stderr=PIPE`; also hardened the timeout
+   branch (`(stderr or "") + ...` TypeError when a hung command produced no
+   output). Regression test added.
+3. **Memory recall failed.** `what is my name?` returned "I don't have any
+   information about your name" although `context_block()` correctly injected
+   `- my name is Sam`. The 1B model ignored unsignposted context; rule 7 now
+   states memory facts are ground truth. Verified: answer is now
+   "Your name is Sam."
+4. **Junk fact from `_auto_remember`.** For "remember my name is Sam" the
+   auto-extractor stored the whole sentence (including the word "remember")
+   before the explicit path stored the clean fact. `App.handle` now handles
+   the explicit `remember ` prefix first.
+
+### Verification battery (all real, Linux/WSL2, actual commands)
+
+```
+.venv/bin/python main.py --say "Hello Javes. Introduce yourself..."
+  -> reply in 146.7 s (was: no output after 480 s)
+.venv/bin/python main.py --say "what time is it?"      -> 02:04 PM EAT
+.venv/bin/python main.py --say "what is 17 times 23 plus 100?"
+  -> 17 * 23 + 100 = 491
+printf 'yes\n' | ... --say "write a file called task_demo.txt"
+  -> [PERMISSION] write_file (medium) -> approved -> wrote 958 chars
+... --say "read the file task_demo.txt"                -> full content returned
+... --say "Open README.md and tell me what this project is called."
+  -> model called read_file itself, answered from the README
+printf 'yes\n' | ... --say "run echo hello from Javes"
+  -> [PERMISSION] run_terminal (medium) -> "hello from Javes"
+... --say "remember my name is Sam"                    -> Noted.
+... --say "what is my name?"                           -> Your name is Sam.
+... --say "delete file called task_demo.txt" </dev/null
+  -> denied (fail-closed), file intact
+printf 'yes\n' | ... --say "delete file called task_demo.txt"
+  -> deleted (approved dangerous-action round-trip)
+... --say "search for OpenAI releases"                 -> ran auto-approved,
+  -> "No results" (this sandbox has no outbound network)
+```
+
+### Test evidence
+
+```
+.venv/bin/python -m pytest -q
+.................................................................  [100%]
+65 passed in 2.57s   (61 Stage-3 tests + 4 new regression tests)
+```
+
+```
+.venv/bin/python main.py --check
+Brain model loaded: True | Tools registered: 42
+Emergency Stop: inactive | Audit integrity: ok (148 records)
+```
+
+New regression tests: `test_brain_chat_uses_stop_sequences_and_fast_path`,
+`test_brain_chat_grammar_repairs_invalid_tool_json`,
+`test_brain_chat_valid_tool_json_skips_grammar` (fake LLM, no model needed),
+`test_run_terminal_actually_executes` (real subprocess).
+
+### Known limitations after this round
+
+- No outbound network in this verification sandbox: web search returns
+  "No results"; real network behaviour must be re-tested on the target PC.
+- Voice/mic/speaker/wake word/OCR/screen remain PENDING (Windows-only).
+- Grammar repair regenerates the reply once when the model emits broken
+  tool JSON (rare; costs one extra generation).
+- `generate()` still allows up to `max(max_tokens, 1024)` tokens for file
+  bodies; stop sequences now bound it in practice.
+
 ## Next action
 
 Stage 4 — universal model manager and main-brain milestones: exact-filename

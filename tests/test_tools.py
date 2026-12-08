@@ -59,6 +59,14 @@ def test_write_file_cannot_escape_sandbox():
     assert "outside sandbox" in (result.error or "")
 
 
+def test_run_terminal_actually_executes():
+    """Regression: subprocess.Popen rejects capture_output (that is a
+    subprocess.run-only argument), which made every shell task crash."""
+    out = basic.run_terminal("echo hello-javes")
+    assert out["returncode"] == 0
+    assert "hello-javes" in out["stdout"]
+
+
 def test_permission_escalates_system_paths_and_shell_patterns():
     policy = PermissionPolicy()
     assert policy.classify("write_file", {"path": "/etc/passwd"}, Risk.MEDIUM) is Risk.DANGEROUS

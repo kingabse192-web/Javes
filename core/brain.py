@@ -25,12 +25,12 @@ SYSTEM_PROMPT = """You are Javes, a highly capable local AI assistant running en
 
 Core principles:
 1. Think before you answer. Briefly reason about what the user actually wants, then respond.
-2. Be concise. Prefer short, direct answers over long ones. No filler.
+2. Be concise. Prefer short, direct answers over long ones. No filler. End your reply as soon as the answer is complete - never keep writing after it.
 3. Use tools when a task needs real information or action (time, weather, files, apps, code, email, etc.). Never guess facts you could look up with a tool.
 4. NEVER guess the current time or date from memory - your training data is outdated. ALWAYS call get_time for any question about today, the date, the day, or the time.
 5. Never invent tool results. If a tool fails, say so honestly.
 6. You must ask for permission before dangerous actions; the system handles that for you.
-7. Remember useful facts the user tells you and use them later.
+7. Remember useful facts the user tells you and use them later. When a system message says "Relevant things you remember about the user", those facts are true - answer questions about the user (their name, preferences, location, etc.) directly from them instead of claiming you have no information.
 8. If a request is ambiguous, ask one short clarifying question.
 
 Tool calling format:
@@ -79,6 +79,13 @@ number      ::= "-"? [0-9]+ ("." [0-9]+)?
 ws          ::= [ \t\n]*
 text        ::= [^{] [^\x00]*
 """
+
+
+# End-of-turn markers for Llama-3-family tokenizers. Generation on a low-end
+# CPU costs ~1-3 s/token, so a reply that forgets to stop burns the whole
+# max_tokens budget (8+ minutes). These guarantee the sampler stops the
+# moment the model finishes its turn.
+STOP_SEQUENCES: tuple[str, ...] = ("<|eot_id|>", "<|end_of_text|>", "<|eom_id|>")
 
 
 @dataclass
@@ -184,18 +191,40 @@ class Brain:
             "messages": full,
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
+            "stop": list(STOP_SEQUENCES),
         }
-        if self.use_grammar:
-            kwargs["grammar"] = _Grammar.wrap(TOOL_CALL_GRAMMAR)
         try:
             result = self.llm.create_chat_completion(**kwargs)
         except Exception:
-            # Grammar not supported by this build: retry plainly.
-            kwargs.pop("grammar", None)
+            # Some builds reject stop strings: retry without them.
+            kwargs.pop("stop", None)
             result = self.llm.create_chat_completion(**kwargs)
 
         text = result["choices"][0]["message"]["content"].strip()
-        return BrainReply(text=text, tool_call=extract_tool_call(text))
+        for marker in STOP_SEQUENCES:
+            text = text.split(marker, 1)[0].strip()
+        tool_call = extract_tool_call(text)
+
+        # Grammar repair (fast path first): the GBNF grammar roughly doubles
+        # generation time on low-end CPUs, so it is only applied when the
+        # cheap path produced brace-JSON that failed to parse - i.e. the model
+        # *tried* to call a tool but emitted invalid JSON. The grammar then
+        # forces a well-formed tool call on the retry.
+        if self.use_grammar and tool_call is None and "{" in text:
+            grammar = _Grammar.wrap(TOOL_CALL_GRAMMAR)
+            if grammar is not None:
+                try:
+                    retry = self.llm.create_chat_completion(
+                        **{**kwargs, "grammar": grammar})
+                    reply = retry["choices"][0]["message"]["content"].strip()
+                    for marker in STOP_SEQUENCES:
+                        reply = reply.split(marker, 1)[0].strip()
+                    repaired = extract_tool_call(reply)
+                    if repaired is not None:
+                        text, tool_call = reply, repaired
+                except Exception:
+                    pass  # keep the fast-path reply rather than fail
+        return BrainReply(text=text, tool_call=tool_call)
 
     def generate(self, instruction: str, *, system: str | None = None,
                  max_tokens: int | None = None) -> str:
@@ -210,16 +239,23 @@ class Brain:
             "You write file contents. Wrap the complete file content in a single "
             "fenced code block. Output nothing outside the code block."
         )
+        common: dict[str, Any] = {
+            "messages": [{"role": "system", "content": sys_prompt},
+                         {"role": "user", "content": instruction}],
+            "max_tokens": max_tokens or max(self.max_tokens, 1024),
+            "temperature": 0.3,
+        }
         try:
             result = self.llm.create_chat_completion(
-                messages=[{"role": "system", "content": sys_prompt},
-                          {"role": "user", "content": instruction}],
-                max_tokens=max_tokens or max(self.max_tokens, 1024),
-                temperature=0.3,
-            )
-            text = result["choices"][0]["message"]["content"].strip()
+                **common, stop=list(STOP_SEQUENCES))
         except Exception:
-            return ""
+            try:
+                result = self.llm.create_chat_completion(**common)
+            except Exception:
+                return ""
+        text = result["choices"][0]["message"]["content"].strip()
+        for marker in STOP_SEQUENCES:
+            text = text.split(marker, 1)[0]
         return _extract_block(text)
 
     # ------------------------------------------------------------- offline

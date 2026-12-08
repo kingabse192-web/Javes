@@ -12,7 +12,7 @@
     "extra_model_dirs": [],
     "auto_select": true,
     "context_size": 4096,
-    "max_tokens": 512,
+    "max_tokens": 256,
     "max_steps": 4,
     "temperature": 0.4,
     "gpu_layers": 0,

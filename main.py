@@ -224,13 +224,15 @@ class App:
         return any(w in answer for w in ("yes", "y", "yeah", "yep", "approve", "ok"))
 
     def handle(self, user_text: str) -> str:
-        self._auto_remember(user_text)
-
+        # Explicit "remember ..." is stored directly (clean fact, no prefix).
+        # It must run BEFORE _auto_remember, which would otherwise also store
+        # the whole sentence including the word "remember".
         if user_text.lower().startswith("remember "):
             fact = user_text[len("remember "):].strip()
             self.memory.long.remember(fact)
             return f"Noted. I'll remember: {fact}"
 
+        self._auto_remember(user_text)
         self.memory.short.add("user", user_text)
 
         # Deterministic reflex layer: handle clear real-work commands directly so
