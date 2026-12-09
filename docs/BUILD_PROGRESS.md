@@ -325,6 +325,13 @@ Live HTTP suite re-run at the destination against the real server
 pytest (66 passed, 63.69 s) and the HTTP suite (84 passed) were both
 re-run after the favicon change — unchanged, no regression.
 
+Both live-test harnesses are now committed for reruns —
+`tests/hud_http_suite.py` (real-server HTTP suite, port 8766) and
+`tests/hud_browser_perf.py` (Playwright perf suite, port 8767) — since the
+originals lived only in ephemeral /tmp. Playwright's perf suite needs the
+external stack noted below (venv + Chromium + NSS libs); the HTTP suite
+needs only the project venv.
+
 Playwright browser perf suite (FCP/LCP/CLS, console errors, 375/768/1440
 overflow, hover glow/press scale/focus, stagger, reduced motion, screenshots)
 re-run at the destination after the favicon fix — full result:
