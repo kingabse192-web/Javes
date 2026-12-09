@@ -344,8 +344,9 @@ $ LD_LIBRARY_PATH=/tmp/opencode/nss/extract/usr/lib/x86_64-linux-gnu \
     content visible; font stack Inter/Jakarta/Geist;
   zero console/page errors (favicon is now an inline data: URI in hud.py
     head — no request, no 404)
-  screenshots: hud_375.png, hud_768.png, hud_1440.png,
-    hud_desktop_final.png, hud_reduced_motion.png (visually audited)
+  screenshots (committed under docs/perf_shots/): hud_375.png,
+    hud_768.png, hud_1440.png, hud_desktop_final.png,
+    hud_reduced_motion.png (visually audited)
 ```
 
 Real-browser stack: Playwright 1.49.1 (exact wheel 44,163,300 B, zip
