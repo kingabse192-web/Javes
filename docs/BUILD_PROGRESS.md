@@ -256,6 +256,72 @@ static perf: 26,157 B single document, 0 external requests, 0 libraries,
   no width/height/top/left animation), 5 @keyframes, 3 small pollers.
 ```
 
+## Relocation to Windows Desktop + GitHub auto-sync (Dec 9, 2026)
+
+The project moved from the WSL filesystem (`/home/ab/Javes`, 4.17 GB) to the
+Windows 11 Desktop so it is directly visible/editable from Windows:
+
+```
+/mnt/c/Users/aho ami/Desktop/Javes     (C:\Users\aho ami\Desktop\Javes)
+```
+
+- **Copy**: `rsync -rltD --no-perms --no-owner --no-group --partial`
+  exit 0; 4,172,272,923 bytes / 14,801 items; dry-run after the copy shows
+  only `.git/index` mtime (no content differences). Source kept until all
+  destination tests pass, then removed (verified move).
+- **Git**: `core.fileMode=false` set locally (DrvFs reports fake exec bits;
+  content was byte-identical — `git diff` showed mode-only changes).
+  Tree matches `30f6b89` plus the user's own untracked scratch files
+  (`hello.py`, `greet.py`, `greet2.py`, `_test_load.py`, `images.jpg`,
+  `index.html`, `site.html`) which the sync commits per request.
+- **venv**: 36 scripts in `.venv/bin` re-shebang'd from `/home/ab/Javes/.venv`
+  to the Desktop path (0 remaining references). `pyvenv.cfg` `home` points to
+  the uv-managed Python outside the project, so the venv survives source
+  deletion. A stale Windows-style venv (`Scripts/`, `Lib/site-packages`,
+  Oct/Nov 2026) pre-existed in the destination and was merged into, not
+  removed; Windows-native venv setup stays a pending task.
+- **Exec on /mnt/c verified**: shell script + ELF binary both run.
+- **Sync tooling** (committed in `30f6b89`):
+  - `javes_sync.sh` — one-shot (`git add -A`, commit, `pull --rebase
+    --autostash`, push) or `--watch` daemon (90 s interval).
+  - `Sync-Javes.bat` — Windows double-click → runs the sync script under WSL.
+
+### Destination test evidence (Desktop copy, Dec 9, 2026)
+
+```
+/mnt/c/.../Javes/.venv/bin/python -m pytest -q
+..........................................................  [100%]
+66 passed in 41.59s        (DrvFs is ~18x slower than ext4; all green)
+
+/mnt/c/.../Javes/.venv/bin/python main.py --check
+  Audit integrity     : ok (154 records)
+
+HUD page render (hud._PAGE.format): 25,312 bytes, design markers present
+  (backdrop blur, .reset[hidden] fix, IntersectionObserver reveal)
+```
+
+Live HTTP suite re-run at the destination against the real server
+(`.venv/bin/python /tmp/opencode/hud_http_test.py`, port 8766):
+
+```
+=== RESULT: 84 passed, 0 failed ===
+  page 200 + 32-hex csrf on <body data-csrf>, all 9 design specs,
+  all content sections, all 9 JS handlers, all 6 endpoints wired,
+  zero external resources, audit chain intact (154 records),
+  calc reflex "491" answered in 0.01 s (no model),
+  CSRF gates: approve/stop/reset w/o + wrong token -> 403,
+  approval round-trip: approve -> file deleted; deny -> file intact;
+    pending empty after both resolutions; unknown id -> 404,
+  emergency: stop -> status stopped -> wrong phrase 403 ->
+    exact phrase "RESET EMERGENCY STOP" 200 -> status cleared,
+  unknown GET/POST -> 404, DELETE -> 501, malformed JSON -> 2xx/4xx.
+```
+
+Playwright browser perf suite (FCP/LCP/CLS, console errors, 375/768/1440
+overflow, hover glow/press scale/focus, stagger, reduced motion, screenshots)
+re-run at the destination after the server restart — results recorded in the
+batch report.
+
 ## Next action
 
 Stage 4 — universal model manager and main-brain milestones: exact-filename
