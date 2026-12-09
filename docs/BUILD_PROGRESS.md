@@ -285,6 +285,11 @@ Windows 11 Desktop so it is directly visible/editable from Windows:
   - `javes_sync.sh` — one-shot (`git add -A`, commit, `pull --rebase
     --autostash`, push) or `--watch` daemon (90 s interval).
   - `Sync-Javes.bat` — Windows double-click → runs the sync script under WSL.
+  - Auto-sync watcher is live: `javes_sync.sh --watch` runs as a detached
+    daemon (90 s interval) so every change made in the Desktop folder is
+    committed and pushed to GitHub automatically; one-shot syncs remain
+    available manually or via `Sync-Javes.bat`. Verified end-to-end: a docs
+    edit appeared on remote `main` with no manual git command.
 
 ### Destination test evidence (Desktop copy, Dec 9, 2026)
 
