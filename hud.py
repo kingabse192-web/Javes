@@ -315,7 +315,7 @@ _PAGE = """<!doctype html>
     *, *::before, *::after {{ transition-duration:.01ms !important; }}
   }}
 
-</style></head><body data-csrf="{csrf}">
+</style><link rel="icon" href="data:,"></head><body data-csrf="{csrf}">
 <header class="top">
   <div class="brand"><span class="sigil"></span><h1>Javes</h1></div>
   <div class="meta"><span id="clock">--:--:--</span><span class="sep"></span>

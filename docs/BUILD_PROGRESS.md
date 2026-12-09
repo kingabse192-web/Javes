@@ -317,10 +317,39 @@ Live HTTP suite re-run at the destination against the real server
   unknown GET/POST -> 404, DELETE -> 501, malformed JSON -> 2xx/4xx.
 ```
 
+pytest (66 passed, 63.69 s) and the HTTP suite (84 passed) were both
+re-run after the favicon change — unchanged, no regression.
+
 Playwright browser perf suite (FCP/LCP/CLS, console errors, 375/768/1440
 overflow, hover glow/press scale/focus, stagger, reduced motion, screenshots)
-re-run at the destination after the server restart — results recorded in the
-batch report.
+re-run at the destination after the favicon fix — full result:
+
+```
+$ LD_LIBRARY_PATH=/tmp/opencode/nss/extract/usr/lib/x86_64-linux-gnu \
+    /tmp/opencode/perfvenv312/bin/python /tmp/opencode/hud_browser_perf.py
+=== RESULT: 20 passed, 0 failed ===
+  metrics: load 494 ms, FCP 981 ms (<3000), LCP 981 ms (<5000), CLS 0
+  backdrop-filter computed blur; no horizontal overflow @375/768/1440
+  hover glow (box-shadow changes); press: :active matches while held and
+    scale(.98) applies (bounded poll: headless Chromium only advances
+    CSS transitions as frames are produced, so a fixed 300 ms hold reads
+    a stale start value — product CSS verified correct at ~180 ms)
+  keyboard focus lands + focus-visible ring; reveal JS ran (.reveal >=3,
+    data-delay >=3 distinct steps); reduced-motion: reveals skipped and
+    content visible; font stack Inter/Jakarta/Geist;
+  zero console/page errors (favicon is now an inline data: URI in hud.py
+    head — no request, no 404)
+  screenshots: hud_375.png, hud_768.png, hud_1440.png,
+    hud_desktop_final.png, hud_reduced_motion.png (visually audited)
+```
+
+Real-browser stack: Playwright 1.49.1 (exact wheel 44,163,300 B, zip
+validated) driving the full Chromium 131 binary from
+`~/.cache/ms-playwright/chromium-1148` via `executable_path` (Playwright
+1.49 headless default wants a separate headless-shell build we don't have);
+NSS libs from `/tmp/opencode/nss`. Server under test: real `hud.py` on
+:8767 started by the suite itself. This is a Linux/WSL-side browser test —
+it does not cover Windows-only rendering.
 
 ## Next action
 
