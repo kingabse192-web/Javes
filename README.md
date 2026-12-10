@@ -74,6 +74,35 @@ setup.bat
 run.bat
 ```
 
+### Windows one-click (recommended)
+
+Double-click `Start-Javes.bat`. It is a single script that checks what Javes
+needs, installs only what is missing, then starts the HUD:
+
+- verifies WSL2 + the `Ubuntu` distro, and prints the exact
+  `wsl --install -d Ubuntu` command if they are absent
+- finds the project folder itself (`%~dp0` + `wslpath`), so it works from any
+  path or user name
+- checks the system packages (`git`, `curl`, `ffmpeg`, `tesseract-ocr`,
+  `portaudio19-dev`) and installs the missing ones with `sudo apt-get`
+- creates `.venv` with Python 3.12 via `uv` when it is missing or too old
+  (Javes needs Python 3.10–3.12)
+- installs `requirements.txt` (only what is absent) and gets
+  `llama-cpp-python` from the prebuilt CPU wheel, rebuilding from source only
+  if that fails
+- checks the GGUF brain (`models/llm/*.gguf`) and downloads it if absent
+- starts `hud.py` on `http://127.0.0.1:8765` and opens your browser
+
+It is safe to re-run and prints an `[ok]` / `[MISSING]` line for every item.
+To see what is missing without installing anything:
+
+```bat
+Start-Javes.bat --check
+```
+
+Add `--voice` to also fetch the Piper voice and wake-word models. The same
+logic lives in `javes_bootstrap.sh`, which can be run by hand inside WSL.
+
 ### Manual install
 
 ```bash

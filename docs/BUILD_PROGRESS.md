@@ -1,6 +1,7 @@
 # Javes Build Progress
 
-**Last updated:** Stage 3 security foundation — implemented, tested and verified.
+**Last updated:** One-click bootstrap launcher (`Start-Javes.bat` +
+`javes_bootstrap.sh`) — built and tested on WSL2 / Windows cmd.exe, Dec 10 2026.
 
 ## Environment honesty
 
@@ -363,6 +364,103 @@ validated) driving the full Chromium 131 binary from
 NSS libs from `/tmp/opencode/nss`. Server under test: real `hud.py` on
 :8767 started by the suite itself. This is a Linux/WSL-side browser test —
 it does not cover Windows-only rendering.
+
+## One-click bootstrap launcher (Dec 10, 2026)
+
+Two new files. Nothing existing was modified, deleted or rewritten — the
+Batch-1 hold on `security/{redaction,approval,emergency,paths}.py` is intact
+(`git diff 36db5b3..HEAD` empty for those four files).
+
+| file | lines | bytes | sha256 |
+|---|---|---|---|
+| `Start-Javes.bat` (CRLF, 56/56 lines) | 56 | 1872 | `9fd4bdd9fe208bcc306c6f4422b842ee74aec8ac4c323e3e79a5b5c1a690b5af` |
+| `javes_bootstrap.sh` (LF, executable) | 310 | 11524 | `467932cf643088f066eb54d8b14e2c221cd8ca8ecb4e74e230f1177663f7f986` |
+
+**What it does** — one file to double-click (`Start-Javes.bat`):
+
+1. already running on `:8765`? open the browser and exit
+2. `where wsl` + `wsl -d Ubuntu -- true`; if either fails, print the exact
+   admin command (`wsl --install -d Ubuntu`) and the restart instruction
+3. map the folder with `%~dp0` (trailing `\` stripped) + `wslpath -a`, so no
+   username or Desktop path is hardcoded — the space in `aho ami` is handled
+4. `wsl -d Ubuntu -- bash -c "cd '<dir>' && exec bash ./javes_bootstrap.sh %*"`
+   — `bash` in front of the script means it works even if the exec bit was
+   lost on a fresh clone; `%*` forwards `--check` / `--voice`
+
+`javes_bootstrap.sh` (inside WSL) then checks, in order, and installs only
+what is missing:
+
+| group | items | action when missing |
+|---|---|---|
+| system | `git`, `curl`, `ffmpeg`, `tesseract-ocr`, `portaudio19-dev` | `sudo apt-get update && apt-get install -y` (exact command printed if sudo needs a password) |
+| python | `uv`, `.venv` Python 3.10–3.12 | `curl astral.sh/uv/install.sh`, then `uv venv [--clear] --python 3.12 .venv` |
+| llama-cpp | `import llama_cpp` | prebuilt CPU wheel first, source rebuild (`CMAKE_ARGS=-DGGML_NATIVE=OFF -DLLAMA_CURL=OFF`) only if that fails |
+| packages | all 14 in `requirements.txt` (checked by `importlib.metadata`, `llama-cpp-python` reported by its own import check) | `uv pip install -r requirements.txt`, retried once |
+| model | `models/llm/Llama-3.2-1B-Instruct-Q4_K_M.gguf` (≥ 760,000,000 B + `GGUF` magic) | `scripts/download_models.py --brain` (resumes, 20 retries) |
+| config | `config.json` | reported only |
+| port | 8765 busy + answers HTTP → already running, open browser; busy + silent → stop the other program |
+| launch | `exec .venv/bin/python hud.py --host 0.0.0.0 --port 8765`, browser opened once the HUD answers |
+
+`build-essential`/`cmake`/`ninja-build` are deliberately **not** checked
+up-front: they are only needed for the llama-cpp source-rebuild fallback,
+which installs them itself (pip `cmake` + `ninja`).
+
+### Test evidence (real commands, this machine)
+
+```
+$ ./javes_bootstrap.sh --check ; echo $?
+   [ok]      system: git / curl
+   [MISSING] system: ffmpeg, tesseract-ocr, portaudio19-dev
+   [ok]      uv 0.13.7, virtualenv Python 3.12.14, llama-cpp-python
+   [ok]      all 14 requirements.txt packages
+   [ok]      brain 807694176 bytes, config.json present
+   3 item(s) missing ... Re-run WITHOUT --check to install them.
+1
+
+$ cmd.exe /c "Start-Javes.bat" --check < /dev/null ; echo $?     # real Windows cmd.exe
+Checking what Javes needs and installing anything missing...
+   ... identical report, project folder resolved to
+   /mnt/c/Users/aho ami/Desktop/Javes
+Javes stopped with an error (code 1). See the messages above.
+1          (real 0m8.691s)
+
+$ JAVES_NO_BROWSER=1 ./javes_bootstrap.sh        # real launch, fast path
+== Installing system packages: ffmpeg tesseract-ocr portaudio19-dev ==
+   [warn]    sudo needs a password here. Run once by hand:
+   [warn]      sudo apt-get install -y ffmpeg tesseract-ocr portaudio19-dev
+== Starting JAVES HUD  ->  http://127.0.0.1:8765 ==
+HUD UP;  curl http://127.0.0.1:8765/  ->  http=200 bytes=29985, <title>Javes</title>
+
+$ # browser-wait logic in isolation (no browser opened)
+listening after 46s ; patient curl -> http=200 time=12.769s ; BrokenPipe count: 0
+
+$ ./.venv/bin/python -m pytest -q        -> 66 passed in 64.61s
+$ ./.venv/bin/python tests/hud_http_suite.py  -> 84 passed, 0 failed (62.64s)
+$ bash -n javes_bootstrap.sh             -> OK ;  file Start-Javes.bat -> DOS batch file, CRLF
+```
+
+`cmd.exe`, `wsl.exe` and `powershell.exe` are the real Windows binaries
+reached through WSL interop, so the batch parser, `%~dp0`, `wslpath` and the
+WSL hop were genuinely executed by Windows — but this is **not** a test on a
+Windows desktop session.
+
+### Honest gaps for this batch (PENDING)
+
+- **Browser auto-open** (`powershell.exe Start-Process`) was deliberately
+  suppressed with `JAVES_NO_BROWSER=1` so automated runs would not pop windows
+  on the real desktop — **not yet verified** end to end.
+- **Double-click UX** (console window, `pause`, Ctrl+C to stop the HUD) not
+  verified interactively.
+- **`sudo apt-get` install branch** not exercised: this workspace has no
+  passwordless sudo, so it took the warn branch and printed the exact command.
+- **Fresh-machine path** (uv install, `uv venv` creation, first model
+  download) not exercised on a clean machine; the steps mirror `setup.sh`,
+  which is what originally built this environment.
+- **Browser perf suite (20)** not re-run this batch: no UI or Python product
+  code changed (only two new launcher files), and the Playwright venv + NSS
+  libs in `/tmp/opencode` were wiped by a restart.
+- The pure **Windows-native** route (`setup.bat` / `install.bat` / `run*.bat`)
+  remains unverified.
 
 ## Next action
 
