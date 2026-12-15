@@ -1,7 +1,8 @@
 # Javes Build Progress
 
-**Last updated:** One-click bootstrap launcher (`Start-Javes.bat` +
-`javes_bootstrap.sh`) — built and tested on WSL2 / Windows cmd.exe, Dec 10 2026.
+**Last updated:** Four-stage task planner from the five-project upstream
+study (`core/planner.py` + `main.py --plan` + `docs/UPSTREAM_STUDY.md`) —
+116 pytest + 84 HTTP green, five real-model defects found and fixed, Dec 15 2026.
 
 ## Environment honesty
 
@@ -461,6 +462,136 @@ Windows desktop session.
   libs in `/tmp/opencode` were wiped by a restart.
 - The pure **Windows-native** route (`setup.bat` / `install.bat` / `run*.bat`)
   remains unverified.
+
+## Four-stage task planner, from the five-project upstream study (Dec 15, 2026)
+
+Takes the single best idea from each of the five JARVIS-like projects and
+builds it into JAVES. Full per-project breakdown, licences and what was
+rejected: `docs/UPSTREAM_STUDY.md`.
+
+### What this batch added
+
+| Path | Lines | SHA256 |
+|---|---|---|
+| `core/planner.py` (new) | 741 | `abfd510d23a80f3c2f7c0613b328d8b5903451e7e9b553fbbb685a6d59bae4f7` |
+| `tests/test_planner.py` (new) | 704 | `e7276a14b24ed15f216dc3687049b45944588abef8af39984f8966edfb8b3d2b` |
+| `main.py` (modified, +17) | 535 | `790e81dfb56b47be5d48f23793cb96e9b49f478e03fd30bbdf78042b979a7567` |
+| `docs/UPSTREAM_STUDY.md` (new) | 229 | `30f15ed077d415dfae8b535ffc01a56c599f0a151e31a5d34d10435332631b33` |
+
+- **`core/planner.py`** — the HuggingGPT four-stage pipeline adapted to
+  JAVES' own 42 tools: `decompose()` (Stage 1) → `select_tool()` (Stage 2) →
+  `execute()` (Stage 3, per-level `ThreadPoolExecutor`) → `synthesize()`
+  (Stage 4). Derived from `microsoft/JARVIS`
+  `hugginggpt/server/configs/config.default.yaml` (`tprompt.parse_task`,
+  `response_results`), rewritten for our tools; the parallel execution comes
+  from AbuZar-Ansarii/Jarvis' "Multi-Task Decoupler". Standard library only —
+  no new dependencies.
+- **`main.py --plan "<request>"`** — opt-in CLI entry (17 added lines, no
+  existing behaviour touched). On a failed plan it says so and answers through
+  the normal path instead of pretending a plan ran.
+- **Security unchanged.** Every step goes through `ToolRouter.dispatch()`, so
+  permissions, approval, audit and the Emergency Stop apply exactly as for a
+  single command. `security/{redaction,approval,emergency,paths}.py` — the
+  Batch-1 hold files — were **not modified** (verified: `git diff` shows only
+  `main.py`).
+
+### Test evidence (actual commands, this machine)
+
+```
+$ ./.venv/bin/python -m pytest tests/test_planner.py -q
+50 passed in 0.97s
+
+$ ./.venv/bin/python -m pytest -q
+116 passed in 7.00s          # 66 pre-existing + 50 new, zero regressions
+
+$ ./.venv/bin/python tests/hud_http_suite.py
+=== RESULT: 84 passed, 0 failed ===
+```
+
+### Real end-to-end runs against the actual 1B model (not a mock)
+
+```
+$ ./.venv/bin/python main.py --plan "what time is it right now, and what is the git status of this project?"
+PLAN (2 step(s), source=model, ok=yes)
+  [0] done     get_time  (tool: get_time)
+         -> 05:22 PM EAT
+  [1] done     git_status  (tool: git_status)
+         -> { "cmd": "git status --short --branch", "returncode": 0,
+              "stdout": "## main...origin/main\n M main.py\n?? core/planner.py\n?? tests/test_planner.py\n", ... }
+  warning: the written answer did not reflect the tool results, so a machine-generated summary was used instead
+
+[+] get_time -> 05:22 PM EAT
+[+] git_status -> ## main...origin/main
+ M main.py
+?? core/planner.py
+?? tests/test_planner.py
+```
+
+Both steps really executed and both outputs are real. **Five genuine defects
+were found by running the real model and were fixed, not papered over:**
+
+1. **No tool ever ran, yet the answer claimed results.** The 1B model put the
+   tool name in `task` and left `tool: null`, so both steps became notes while
+   the answer still stated a time and a git status. Fixed: Stage 2 now
+   resolves from `task` as well as `tool`.
+2. **Stage 4 invented results.** With nothing executed the model was still
+   asked to write an answer, and wrote one from thin air. Fixed: the model is
+   only asked when the plan covers *every* part of the request *and* every
+   step produced a real result; otherwise the answer is generated
+   deterministically from real outputs.
+3. **Half the plan silently dropped.** The model emitted one JSON array per
+   line and `raw_decode` kept only the first, losing the git step entirely.
+   Fixed: `extract_json()` now scans and merges every top-level value.
+4. **A part of the request was never planned.** Fixed twice over: the
+   deterministic clause split is handed to the prompt ("the request has 2
+   separate parts"), and any part still unplanned is reported as
+   `no step was planned for: …` rather than answered.
+5. **The answer contradicted the tool output** — the model called a tree with
+   three changed files "clean, with no untracked files". Fixed:
+   `_digest()` unwraps escaped `stdout` so the model can actually read it, and
+   `_grounded()` discards any answer that does not reflect the results,
+   replacing it with a machine-generated summary (visible as the warning
+   above).
+
+Three further defects were found by the unit tests and fixed: a token-match
+threshold loose enough to map `time_machine` → `get_time` (now a strict
+majority), a substring matcher that matched single-character labels
+(`t` → `get_time`, now length-guarded), and a security test that passed no
+approver and so blocked for 30 s in the approval channel (now uses an explicit
+denying approver).
+
+### Mock vs real vs pending
+
+| Claim | Kind |
+|---|---|
+| 50 planner unit tests | **real code, scripted brain** — the model is faked so tests are deterministic and fast |
+| 116 full-suite tests | **real** (66 pre-existing, untouched) |
+| 84 HUD HTTP tests | **real server, real API, real approval round-trip** |
+| 5 `--plan` end-to-end runs | **real GGUF model, real tools, real file system** |
+| Parallel execution | **real** — proven with `threading.Barrier`, serialised runs would fail the test |
+| Security gate under planning | **real** — a denied dangerous tool is proven not to execute and to be audited |
+| Windows `.exe`, mic/speaker/wake word, double-click UX | **PENDING** — WSL2 workspace, never claimed as passed |
+
+### Honest gaps for this batch (PENDING)
+
+- **Windows-only tests remain unrun**: microphone, speaker, wake word,
+  screen/OCR, double-click UX, browser auto-open, and the `.exe` build/run.
+  This workspace is WSL2; `JAVES_NO_BROWSER=1` still suppresses auto-open.
+- **The planner is not yet wired into the HUD/voice/Telegram paths** — it is
+  reachable only through `main.py --plan`. Wiring it into `App.handle()` is a
+  deliberate next step so it can be reviewed on its own first.
+- **The grounding check is conservative, not a proof.** It discards answers
+  that do not mention the results, which costs a plainer answer when the model
+  summarises well in different words. It cannot detect every possible wrong
+  claim — the raw tool output is always shown verbatim in the plan report
+  above the answer for exactly that reason.
+- **Model-dependent quality.** Which steps get planned, and how well the
+  answer reads, depends on the local 1B model; the five fixes above were
+  driven by what this specific model actually emitted.
+- **`docs/UPSTREAM_STUDY.md` records ideas not yet built** (leon skill
+  manifests, layered memory, OpenJarvis scheduled-task service + `doctor`,
+  always-on voice, centralised `STRINGS` table). None of them are claimed as
+  implemented.
 
 ## Next action
 

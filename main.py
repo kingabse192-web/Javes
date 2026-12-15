@@ -391,6 +391,9 @@ def main() -> int:
     parser.add_argument("--telegram", action="store_true", help="run the Telegram bot")
     parser.add_argument("--check", action="store_true", help="print capability report and exit")
     parser.add_argument("--say", type=str, default=None, help="send one command and print the reply")
+    parser.add_argument("--plan", type=str, default=None,
+                        help="decompose a compound request into steps, run them in "
+                             "dependency order, and print the combined answer")
     parser.add_argument("--models", action="store_true", help="list local GGUF models and exit")
     parser.add_argument("--model", type=str, default=None, help="use a specific model (name or path)")
     parser.add_argument("--yes", action="store_true",
@@ -446,6 +449,20 @@ def main() -> int:
     if args.say:
         print(app.handle(args.say))
         return 0
+
+    if args.plan:
+        from core.planner import TaskPlanner
+
+        planner = TaskPlanner(app.router, app.brain)
+        result = planner.run(args.plan)
+        print(TaskPlanner.format_report(result))
+        if result.source == "fallback":
+            # Stage 1 produced no usable plan. Say so, then answer through the
+            # normal path instead of pretending a plan ran.
+            print("\nNo plan was produced - answering through the normal path:\n")
+            print(app.handle(args.plan))
+            return 0
+        return 0 if result.ok else 1
 
     if args.telegram:
         from tools import remote
