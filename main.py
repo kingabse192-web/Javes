@@ -162,10 +162,41 @@ def build_app(cfg, approver=None, model_path: str | None = None, approvals: Appr
                approvals=approvals, emergency=emergency)
 
 
+def _workspace_roots(cfg) -> list[str]:
+    """Folders the file tools may touch, beyond the project folder itself.
+
+    The user's home directory is included by default because "read my files"
+    is the whole point of the feature; ``fs.allow_home: false`` turns that off
+    and ``fs.roots`` adds explicit folders (``["C:\\"]`` opts into everything).
+    System folders such as ``C:\\Windows`` still escalate to a confirmation
+    prompt inside ``security.permissions`` regardless of the root list.
+    """
+    roots: list[str] = []
+    if cfg.get("fs.allow_home", True):
+        try:
+            home = Path.home()
+            if home.is_dir():
+                roots.append(str(home))
+        except (OSError, RuntimeError):
+            pass
+    for item in (cfg.get("fs.roots", []) or []):
+        try:
+            roots.append(str(cfg.abspath(str(item))))
+        except (OSError, TypeError, ValueError):
+            continue
+    return roots
+
+
 def collect_tools(cfg, brain=None) -> list[Tool]:
-    from tools import basic, computer_control, dev_tools, media, personal, remote, screen_vision
+    from tools import (basic, computer_control, dev_tools, media, personal,
+                       remote, screen_vision, system_access)
 
     basic.set_sandbox_root(ROOT)
+    for extra in _workspace_roots(cfg):
+        try:
+            basic.add_workspace_root(extra)
+        except OSError:
+            pass  # an unavailable root (ejected drive) must not stop startup
     dev_tools.set_sandbox_root(ROOT)
     dev_tools.configure(brain)
     from core.vision import build_describer
@@ -185,6 +216,7 @@ def collect_tools(cfg, brain=None) -> list[Tool]:
 
     tools: list[Tool] = []
     tools += basic.build_basic_tools()
+    tools += system_access.build_system_access_tools()
     tools += computer_control.build_computer_control_tools()
     tools += screen_vision.build_screen_vision_tools()
     tools += media.build_media_tools()

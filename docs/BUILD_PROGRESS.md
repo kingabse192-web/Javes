@@ -718,9 +718,125 @@ itself confirmed it.
   folder gives a working HUD and CLI but **no model** — `models/` must travel
   with it. Not yet surfaced in the UI.
 
+## Batch 5 — full local file-system + terminal access
+
+Seven files (4 new, 3 modified). `security/{redaction,approval,emergency,paths}.py`
+still untouched — **`git status --porcelain security/` is empty**.
+
+### Files
+
+| Path | Lines | SHA256 |
+|---|---:|---|
+| `tools/workspace.py` **(new)** | 151 | `f29da4bf6050b6c6b4f89c830e5643e6eb5a49792d0ef891abc662d699a4178a` |
+| `tools/system_access.py` **(new)** | 541 | `ad7e58d66d8858b70ff10fde3a3d3ab6075564303852a81b6db6ec7b5aec7614` |
+| `tests/test_system_access.py` **(new)** | 296 | `cd3890df7281d0afb3b3e4a36ca99ac518fdfb66dec624cf9a9aba12cf9264c4` |
+| `scripts/real_fs_test.py` **(new)** | 247 | `c103498ba092dec6bee02387720841dfc1bdfb9eeca0966f85fcdbc563136812` |
+| `tools/basic.py` | 401 | `29aacb14f16d69895c9ca9803ce81ab410ce587b3a22a6e98ae399afa8953d76` |
+| `main.py` | 574 | `2e3a687ebcc44f7ee2f043f2dfbbe2aca698bb143eb5c2bc69e5f9d23b10973f` |
+| `config.json` | 98 | `082dc3a14f902ad6203c0bf2fc2ca8dcea9c6e2b6a21b1107049ee10ced938b1` |
+
+### What was built
+
+- **`tools/workspace.py`** — multi-root workspace. `set_primary()` *replaces*
+  the root list (so the single-root sandbox tests stay honest), `resolve()`
+  validates every path with `security.paths.is_within` plus a realpath check
+  that rejects a symlink pointing outside. Also holds the shared
+  `os_error()` mapper so all file tools word ENOENT/EACCES/ENOTDIR identically.
+- **`tools/system_access.py`** — 11 new tools: `create_folder`, `edit_file`,
+  `rename_path`, `move_path`, `copy_path`, `delete_dir`, `search_files`,
+  `open_path`, `allow_root`, `run_shell`, `run_dangerous_shell`.
+- **`run_shell`** picks `cmd.exe /d /s /c`, `powershell.exe -NoProfile
+  -NonInteractive -ExecutionPolicy Bypass -Command`, or `bash -c`, runs in a
+  workspace-validated cwd, and returns **stdout and stderr as separate
+  streams** with `returncode`, `duration_s`, `timed_out` and line counts.
+  `stream_shell()` is the same path with an `on_line` callback for live output.
+- **`tools/basic.py`** — `read_file`/`write_file`/`list_dir`/`delete_file`
+  now work across every allowed root instead of only the project folder;
+  `set_sandbox_root()` still means "exactly one root".
+- **`main.py`** — `_workspace_roots()` adds the user's home by default
+  (`fs.allow_home: true`, overridable) plus any folder in `fs.roots`.
+- **`config.json`** — new `"fs": {"allow_home": true, "roots": []}` block.
+
+### Safety, and where it deliberately stops
+
+Nothing was weakened. Every path still goes through `security.paths.is_within`;
+`delete_dir`/`move_path`/`rename_path`/`allow_root`/`run_dangerous_shell` are
+`Risk.DANGEROUS` so the existing approval flow asks a human first;
+`PermissionPolicy.classify` escalates `run_shell` by content for free
+(`rm -rf`, `dd if=`, `sudo`, `shutdown`, `format`, `mkfs`, `curl|sh`,
+`kill -9`, `pip/npm install`, and any `;&|\`$()` metacharacter).
+
+**One real gap found and reported rather than papered over:**
+`security/permissions.py` has no `del` keyword in `DANGEROUS_KEYWORDS`, and its
+`SYSTEM_PATHS` check only inspects `args["path"]` — not `args["command"]`. So
+`del /s /q C:\Windows` would **not** escalate. That file is held for review, so
+it was not edited. Instead `system_access._guard_destructive()` refuses
+Windows-only destruction (`del`, `erase`, `rd`, `rmdir`, `Remove-Item`,
+`Stop-Computer`, `Restart-Computer`, `diskpart`, `reg delete`) inside
+`run_shell` and points at `run_dangerous_shell`, which is `Risk.DANGEROUS` and
+therefore always confirms. Closing this properly needs a one-line
+`"del"` addition to the held keyword set once review finishes.
+
+### Bugs found by the real test and fixed (not worked around)
+
+1. `IsADirectoryError` is an `OSError` subclass, so the guard inside
+   `copy_path` was caught by its own `except OSError` and re-wrapped into a
+   useless raw `OSError`. Moved the check out of the `try`.
+2. `move_path`/`copy_path` into a not-yet-existing folder raised
+   `FileNotFoundError` instead of creating the destination parent.
+3. `read_file` leaked a raw `FileNotFoundError: [Errno 2] ...` while
+   `system_access` produced a friendly message — the two code paths disagreed.
+   Unified on `workspace.os_error()`.
+4. `scripts/real_fs_test.py` cleanup could not delete its own test folder
+   because the folder was registered as a workspace root. The product was
+   right (refusing to delete a root); the test now asserts that refusal *first*,
+   then drops the root and deletes for real.
+
+### Exact commands and results
+
+```
+$ ./.venv/bin/python -m pytest -q
+  144 passed, 3 skipped in 17.03s          (was 116; +28 new)
+
+$ ./.venv/bin/python -m pytest tests/test_security.py -q
+  36 passed in 0.92s
+
+$ ./.venv/bin/python tests/hud_http_suite.py
+  === RESULT: 84 passed, 0 failed ===
+
+$ ./.venv/bin/python scripts/real_fs_test.py     # run twice, both times:
+  RESULT: 28/28 checks passed
+  every check genuinely passed                 EXIT=0
+```
+
+The 3 skips are Windows-only by construction: `cmd`, `powershell`, `del`.
+
+### Mock vs real vs pending-Windows
+
+| Claim | Kind |
+|---|---|
+| 144 unit + 36 security + 84 HTTP tests | **real** |
+| folder created, file written/read/edited on disk | **real — actual bytes, read back** |
+| search returned `['work/notes.txt']`, rename/move/copy on disk | **real** |
+| `run_shell` → `/usr/bin/bash`, `platform-ok` + real cwd, `rc=7` → `stdout='real-stdout'` / `stderr='real-stderr'` | **real — separate streams, real exit code** |
+| ENOENT / permission / empty-command / outside-workspace refusals | **real** |
+| confirmation prompts really fired (`delete_dir (dangerous)`) | **real — approval engine, not simulated** |
+| `cmd` / `powershell` shells, `del` guard, file ops on Windows paths, `run_dangerous_shell` | **PENDING — Windows**, 3 tests skipped on Linux; needs `Javes.exe` rebuild |
+| `open_path` launching a real GUI app | **PENDING — Windows** (no `xdg-open` in this workspace) |
+| live `stream_shell` output in the HUD | **not wired to the UI yet** — the callback exists and is tested, no SSE endpoint consumes it |
+
+## Honest gaps for this batch
+
+- `fs.allow_home: true` means the assistant can reach the whole user profile
+  by default. That is what "full access to my files" asked for, and system
+  folders still escalate to confirmation — but it is a real widening of the
+  old project-folder-only sandbox and should be reviewed as such.
+- `run_shell` returns output when the command *finishes*; only `stream_shell`
+  (unwired) is genuinely live.
+- The exe is stale: it still registers 42 tools and has none of this batch.
+
 ## Next action
 
-Route the five-project routing study into the app (decision object, complexity
-tiers, fast gates with negative exceptions, route cache with feedback,
-multi-intent detection), then rebuild the HUD from the UI study, then re-test
-with real-life tasks.
+Rebuild `Javes.exe` and run the Windows-side tests (`cmd`, `powershell`, the
+`del` guard, real Windows paths), then route the five-project routing study
+into the app, then rebuild the HUD from the UI study.

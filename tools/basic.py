@@ -19,17 +19,30 @@ from security.paths import (
     open_under,
     unlink_under,
 )
+from tools import workspace
 from tools.base import Tool
 
-_SANDBOX_ROOT: Path = Path(".").resolve()
+# The primary root lives in ``tools.workspace`` so every file tool can share
+# one validated root list. This module keeps the old name as a property for
+# readability at the call sites below.
+def _sandbox_root() -> Path:
+    return workspace.primary()
+
+
 # None = no allowlist configured (documented permissive mode). When set, only
 # these exact application names may be launched.
 _ALLOWED_APPS: dict[str, str] | None = None
 
 
 def set_sandbox_root(path: Path) -> None:
-    global _SANDBOX_ROOT
-    _SANDBOX_ROOT = Path(path).resolve()
+    """Set the sandbox root. Also *replaces* the root list (single root)."""
+    workspace.set_primary(path)
+
+
+def add_workspace_root(path: str) -> str:
+    """Allow one more filesystem root (the user's own folders)."""
+    resolved = workspace.add_root(path)
+    return f"allowed root: {resolved}"
 
 
 def set_app_allowlist(apps: dict[str, str] | None) -> None:
@@ -272,6 +285,17 @@ def _register_stop() -> None:
     stop.register_callback("shell_processes", terminate_active_processes, timeout=5.0)
 
 
+def register_process(proc: subprocess.Popen) -> None:
+    """Track a shell process so Emergency Stop can kill it."""
+    with _PROC_LOCK:
+        _ACTIVE_PROCS.add(proc)
+
+
+def unregister_process(proc: subprocess.Popen) -> None:
+    with _PROC_LOCK:
+        _ACTIVE_PROCS.discard(proc)
+
+
 def run_terminal(command: str, timeout: int = 60) -> dict:
     """Run a shell command. Treated as at least medium risk by the policy."""
     _register_stop()
@@ -298,31 +322,44 @@ def run_terminal(command: str, timeout: int = 60) -> dict:
 
 
 def _safe_path(path: str) -> Path:
-    """Resolve a path inside the sandbox (no symlink escape)."""
-    p = Path(path).expanduser()
-    resolved = (p if p.is_absolute() else _SANDBOX_ROOT / p).resolve()
-    if not is_within(resolved, _SANDBOX_ROOT):
-        raise PermissionError(f"path outside sandbox: {resolved}")
-    return resolved
+    """Resolve a path inside the workspace (no symlink escape)."""
+    return workspace.resolve(path)
+
+
+def _root_for(path: Path) -> Path:
+    """Which allowed root owns this already-validated path."""
+    root = workspace.pick(path)
+    if root is None:
+        raise PermissionError(f"path outside sandbox: {path}")
+    return root
 
 
 def read_file(path: str, max_bytes: int = 200_000) -> str:
-    """Read through a race-resistant, no-follow open inside the sandbox."""
+    """Read through a race-resistant, no-follow open inside the workspace."""
+    target = _safe_path(path)
     try:
-        with open_under(_SANDBOX_ROOT, path, "rb") as f:
+        with open_under(_root_for(target), target, "rb") as f:
             data = f.read(max_bytes)
     except SandboxEscape as exc:
         raise PermissionError(str(exc)) from exc
+    except OSError as exc:
+        # Same friendly wording as tools/system_access.py, so a missing file
+        # reads "no such file or directory: <path>" rather than leaking a raw
+        # FileNotFoundError with an errno in it.
+        raise workspace.os_error(exc, target) from exc
     return data.decode("utf-8", "ignore")
 
 
 def write_file(path: str, content: str, append: bool = False) -> str:
+    # Validate first: a path outside every root must fail before anything on
+    # disk is created, and the message must keep saying "outside sandbox".
+    target = _safe_path(path)
+    root = _root_for(target)
     try:
-        mkdirs_under(_SANDBOX_ROOT, path)
+        mkdirs_under(root, target)
         mode = "ab" if append else "wb"
-        with open_under(_SANDBOX_ROOT, path, mode) as f:
+        with open_under(root, target, mode) as f:
             f.write(content.encode("utf-8"))
-        target = _safe_path(path)
     except SandboxEscape as exc:
         raise PermissionError(str(exc)) from exc
     return f"{'appended to' if append else 'wrote'} {target} ({len(content)} chars)"
@@ -334,14 +371,14 @@ def list_dir(path: str = ".") -> list[str]:
 
 
 def delete_file(path: str) -> str:
-    """Delete one regular file inside the sandbox. Directories are refused."""
+    """Delete one regular file inside the workspace. Directories are refused."""
     p = _safe_path(path)
     if not p.exists():
         return f"file not found: {p}"
     if p.is_dir():
         return f"refusing to delete directory: {p} (delete files individually)"
     try:
-        return f"deleted {unlink_under(_SANDBOX_ROOT, path)}"
+        return f"deleted {unlink_under(_root_for(p), p)}"
     except SandboxEscape as exc:
         raise PermissionError(str(exc)) from exc
 

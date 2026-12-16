@@ -44,6 +44,10 @@
     "allowlist_paths": ["."],
     "denylist_paths": ["/etc", "/boot", "/sys", "/proc"]
   },
+  "fs": {
+    "allow_home": true,
+    "roots": []
+  },
   "telegram": {
     "enabled": false,
     "token": "",
