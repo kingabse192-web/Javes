@@ -21,6 +21,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
+from core.approot import data_root
+
+# Where writable state lives: the project folder from source, the folder
+# holding Javes.exe when frozen (so config, logs and models are not written
+# into PyInstaller's temporary extraction directory).
+ROOT = data_root()
+
 from core.brain import Brain
 from core.config import load_config
 from core.memory import LongTermMemory, Memory, ShortTermMemory

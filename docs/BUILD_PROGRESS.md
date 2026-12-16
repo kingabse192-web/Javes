@@ -599,3 +599,128 @@ Stage 4 — universal model manager and main-brain milestones: exact-filename
 Hugging Face import with size/disk checks, GGUF registration/role assignment,
 real compatibility inspector and model switching with context preservation.
 Keep the Stage 3 security gate in place for every new tool.
+
+---
+
+# Batch: single-file Windows application (`Javes.exe`)
+
+## Goal
+
+One app that starts from one `.exe` on Windows 10/11, with no Python, no WSL2
+and no batch launcher required.
+
+## What was built
+
+| File | Lines | sha256 (first 16) | Purpose |
+|---|---|---|---|
+| `core/approot.py` | 65 | `75cb4d18604d7151` | **new** — freeze-aware `bundle_root()` / `data_root()` |
+| `javes_app.py` | 56 | `6a3d7bc8cad630e9` | **new** — exe entry point (double-click → HUD) |
+| `javes.spec` | 79 | `e8c43e3d6a35c812` | **new** — PyInstaller one-file spec |
+| `core/config.py` | 78 | `829b3d4349ab88c2` | config path now `data_root()`, first-run seeding |
+| `main.py` | 542 | `d29dcb20e67a96ea` | `ROOT` now `data_root()` |
+| `hud.py` | 744 | `dfe5c6b354da7c05` | extracted `main(argv)`, optional browser open |
+| `.gitignore` | 24 | `e9f7a0680a17b211` | ignores `.venv_win/`, `build/`, `dist/`, `*.exe` |
+
+### The design problem this solves
+
+`ROOT = Path(__file__).parent` inside a one-file PyInstaller bundle resolves
+to PyInstaller's **temporary extraction folder**, which is deleted on exit.
+Settings written there, and `models/` looked up there, would silently vanish
+every run. `core/approot.py` splits the two locations:
+
+- `bundle_root()` → read-only code/assets packed into the exe
+- `data_root()` → the folder holding `Javes.exe`: `config.json`, `logs/`,
+  `models/` persist across runs
+
+From source both return the project folder, so **development and test behaviour
+is byte-identical** to before — proven by the unchanged 116 + 84 suites.
+
+### Entry point routing (`javes_app.py`)
+
+| Invocation | Result |
+|---|---|
+| `Javes.exe` (double-click, no args) | HUD + opens browser |
+| `Javes.exe --hud [--host H] [--port P]` | HUD + opens browser |
+| `Javes.exe --check` / `--plan` / `--say` / … | normal `main.py` CLI |
+
+`python main.py` still drops into the normal text chat — dev behaviour
+unchanged.
+
+## Build command
+
+```
+.venv_win\Scripts\pyinstaller.exe javes.spec --noconfirm --clean --distpath .
+```
+
+Windows CPython 3.12.14 + PyInstaller 6.22.3 + `llama-cpp-python` 0.3.19
+(offline, from the pre-downloaded `wheels/`). Result: **`Javes.exe`, 23,738,150
+bytes**, sitting next to `config.json` and `models/`.
+
+First build failed with
+`[WinError 3] ... _MEI000022442\llama_cpp\lib` because `llama_cpp` only
+loads its ggml/llama DLLs from its own `lib/` folder with ctypes at runtime;
+`hiddenimports=["llama_cpp"]` alone does not collect them. Fixed by adding
+`LLAMA_BINARIES` to the spec. Verified: `Brain model loaded: True`.
+
+## Tests run
+
+| Command | Result |
+|---|---|
+| `./.venv/bin/python -m pytest -q` | **116 passed** in 11.19s |
+| `./.venv/bin/python tests/hud_http_suite.py` | **84 passed, 0 failed** |
+| `./Javes.exe --check` | **real, on Windows 11** — `OS: Windows 11`, `Brain model loaded: True`, `Tools registered: 42`, `Long-term memories: 4`, `Audit integrity: ok (212 records)`, RC=0 |
+| `./Javes.exe --say "In one short sentence, what is Javes?"` | **real** — answered in 21.7 s |
+| `./Javes.exe --say "what time is it right now?"` | **real tool** — `01:43 PM E. Africa Standard Time` |
+| `./Javes.exe --plan "what time is it … git status …"` | **real** — 2 steps, both executed, real `git status` output, RC=0 |
+| `./Javes.exe --hud --port 8766` → `Invoke-WebRequest` | **real** — HTTP 200, 29,904 bytes, `<title>Javes</title>` |
+| `./Javes.exe` (no args) → `Invoke-WebRequest :8765` | **real** — HTTP 200, 29,904 bytes, `<title>Javes</title>` (double-click path) |
+| `GET /api/status` | **real** — `{"model_loaded": true, "tools": 42, "memories": 4, "pending_approvals": 0, "emergency": {...}, "audit_integrity": true}` |
+
+## Test honesty — two failures were mine, not the app's
+
+1. **First HUD attempt returned HTTP 000.** Cause: I slept 12 s while model
+   load alone takes ~21 s, then ran `pkill -f "Javes.exe"`, which matched my
+   **own shell** and SIGTERM'd it.
+2. **Second attempt: three instances running, two stuck zombies** holding the
+   port, accepting connections and closing them with no response. Fixed by
+   killing by **exact Windows PID** (`taskkill /PID n /F`), never by pattern.
+3. **Third attempt: HTTP 000 from WSL while Windows returned 200.** Cause:
+   **WSL2 loopback ≠ Windows loopback.** `curl` from WSL gave
+   `connect to 127.0.0.1 port 8766 … Connection refused` while the socket was
+   demonstrably `LISTENING` on `127.0.0.1:8766`. Re-tested from the Windows
+   side with `Invoke-WebRequest` / `curl.exe` — 200 both times.
+
+**Nothing in the application was changed to make these pass.** All three were
+test-harness errors, and the app is only claimed as working where Windows
+itself confirmed it.
+
+### Mock vs real vs pending
+
+| Claim | Kind |
+|---|---|
+| 116 full-suite + 84 HTTP tests | **real** |
+| `.exe` runs, detects Windows 11, 42 tools, audit ok | **real — executed on Windows 11** |
+| Brain answers + planner + tools via `.exe` | **real — real GGUF model, real tools** |
+| HUD serves 200 on both entry paths | **real — from the Windows side** |
+| Browser auto-open on double-click | **PENDING** — suppressed with `JAVES_NO_BROWSER=1` so no window was forced open during testing |
+| Microphone, speaker, wake word, screen/OCR, GPU | **PENDING** — no hardware in this workspace; `--check` honestly reports `no` for all of them |
+| Antivirus heuristics, low-end (8 GB) start-up time | **PENDING** — not measured |
+
+## Honest gaps for this batch
+
+- `Audio/Display/OCR/FFmpeg/GPU` report `no` because those optional packages
+  are **not bundled**. All of them are imported lazily inside functions, so
+  the features degrade to "unavailable" instead of crashing — but they are
+  genuinely unavailable in this exe, not merely undetected.
+- One-file extraction means start-up cost on every launch; measured only on
+  this machine (≈21 s including model load), **not** on the 8 GB low-end target.
+- The bundled `config.json` is a default seed. Moving `Javes.exe` to an empty
+  folder gives a working HUD and CLI but **no model** — `models/` must travel
+  with it. Not yet surfaced in the UI.
+
+## Next action
+
+Route the five-project routing study into the app (decision object, complexity
+tiers, fast gates with negative exceptions, route cache with feedback,
+multi-intent detection), then rebuild the HUD from the UI study, then re-test
+with real-life tasks.

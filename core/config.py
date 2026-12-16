@@ -11,7 +11,12 @@ import os
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parent.parent
+from core.approot import data_root, seed_config_if_needed
+
+# From source this is the project folder; from a frozen .exe it is the folder
+# holding Javes.exe, so settings are written next to the app instead of into
+# PyInstaller's temporary extraction directory.
+ROOT = data_root()
 CONFIG_PATH = ROOT / "config.json"
 
 
@@ -57,6 +62,11 @@ _ENV_OVERRIDES = {
 
 def load_config(path: Path | str | None = None) -> Config:
     cfg_path = Path(path) if path else CONFIG_PATH
+    if not cfg_path.is_file() and (path is None or Path(path) == CONFIG_PATH):
+        # First run of a frozen .exe: put the bundled default config next to
+        # Javes.exe. Only the standard location is seeded, so a genuinely
+        # missing custom config still raises instead of being hidden.
+        seed_config_if_needed(cfg_path)
     data = json.loads(cfg_path.read_text(encoding="utf-8"))
     for env_key, cfg_path_key in _ENV_OVERRIDES.items():
         if os.environ.get(env_key):

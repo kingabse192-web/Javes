@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,12 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
+
+from core.approot import data_root
+
+# Writable state: the project folder from source, the folder holding
+# Javes.exe when frozen (config, logs and models must survive a restart).
+ROOT = data_root()
 
 from core.config import load_config
 from core.platform_detect import detect
@@ -687,11 +694,24 @@ def build_handler(app, approvals: ApprovalBroker | None = None, csrf: str = ""):
     return Handler
 
 
+def _open_browser(host: str, port: int) -> None:
+    """Open the HUD in the default browser (skipped for automated runs)."""
+    if os.environ.get("JAVES_NO_BROWSER"):
+        return
+    import webbrowser
+
+    webbrowser.open(f"http://{host}:{port}")
+
+
 def serve(app, host: str = HOST, port: int = PORT,
-          approvals: ApprovalBroker | None = None, csrf: str = ""):
+          approvals: ApprovalBroker | None = None, csrf: str = "",
+          open_browser: bool = False):
     handler = build_handler(app, approvals, csrf)
     httpd = ThreadingHTTPServer((host, port), handler)
     print(f"Javes HUD running at http://{host}:{port}  (Ctrl+C to stop)")
+    # The socket is bound at this point, so the page is really reachable.
+    if open_browser:
+        _open_browser(host, port)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -700,7 +720,8 @@ def serve(app, host: str = HOST, port: int = PORT,
         httpd.server_close()
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None, *, open_browser: bool = False) -> int:
+    """Start the HUD server. Used by ``python hud.py`` and by Javes.exe."""
     from main import build_app
 
     parser = argparse.ArgumentParser(description="Javes web HUD")
@@ -708,10 +729,16 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--approval-timeout", type=float, default=120.0,
                         help="seconds to wait for a web approval before denying")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     cfg = load_config(ROOT / "config.json")
     broker = ApprovalBroker(timeout=args.approval_timeout)
     # Share one strict ApprovalManager between the permission engine and HUD.
     app = build_app(cfg, approver=broker.request, approvals=broker.manager)
-    serve(app, args.host, args.port, broker, app.hud_csrf)
+    serve(app, args.host, args.port, broker, app.hud_csrf,
+          open_browser=open_browser)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
