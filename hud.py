@@ -315,11 +315,76 @@ _PAGE = """<!doctype html>
     .reset {{ margin:12px 14px 0; }}
     .transcript {{ padding:14px; }}
   }}
+  /* ---- extra animations ---- */
+  body {{
+    background-size: 140% 140%;
+    animation: aurora 18s ease-in-out infinite alternate;
+  }}
+  @keyframes aurora {{
+    0% {{ background-position: 0% 0%, 50% 0%, 100% 10%, 80% 100%, 0% 90%, 0 0; }}
+    100% {{ background-position: 10% 20%, 45% 10%, 85% 0%, 70% 90%, 10% 80%, 0 0; }}
+  }}
+  .scanline {{
+    position:absolute; left:0; right:0; top:-20%; height:120px; pointer-events:none;
+    background:linear-gradient(180deg, transparent, rgba(255,157,60,.07), transparent);
+    animation: scan 6s linear infinite;
+  }}
+  .console {{ position:relative; }}
+  @keyframes scan {{ 0% {{ top:-20%; opacity:0; }} 10% {{ opacity:1; }} 90% {{ opacity:1; }} 100% {{ top:120%; opacity:0; }} }}
+  .orb {{ transition: transform .4s var(--ease), box-shadow .4s var(--ease); }}
+  .orb:hover {{ transform: scale(1.04); box-shadow:0 0 80px 18px rgba(255,140,40,.38), 0 0 160px 44px rgba(255,110,20,.18), inset 0 -14px 40px rgba(255,90,0,.45), inset 0 12px 30px rgba(255,225,170,.32); }}
+  .orb .ring3 {{ position:absolute; inset:-46px; border-radius:50%; border:1px solid rgba(255,150,60,.10); animation: spin 50s linear infinite; }}
+  .orb .core-dot {{ position:absolute; width:10px; height:10px; border-radius:50%; background:#fff2d8; top:50%; left:50%; transform:translate(-50%,-50%); box-shadow:0 0 18px 8px rgba(255,210,120,.8); animation: pulseDot 2.4s ease-in-out infinite; }}
+  @keyframes pulseDot {{ 0%,100% {{ transform:translate(-50%,-50%) scale(1); opacity:.9; }} 50% {{ transform:translate(-50%,-50%) scale(1.6); opacity:1; }} }}
+  .sigil {{ animation: blink 2.2s ease-in-out infinite, sigilGlow 3s ease-in-out infinite; }}
+  @keyframes sigilGlow {{ 0%,100% {{ box-shadow:0 0 14px 3px var(--glow); }} 50% {{ box-shadow:0 0 24px 8px rgba(255,150,50,.65); }} }}
+  .msg.bot {{ animation: msgInLeft .45s var(--ease) both; }}
+  .msg.user {{ animation: msgInRight .45s var(--ease) both; }}
+  @keyframes msgInLeft {{ from {{ opacity:0; transform:translateX(-10px) translateY(8px) scale(.98); }} to {{ opacity:1; transform:none; }} }}
+  @keyframes msgInRight {{ from {{ opacity:0; transform:translateX(10px) translateY(8px) scale(.98); }} to {{ opacity:1; transform:none; }} }}
+  .console-head {{ position:relative; overflow:hidden; }}
+  .console-head::after {{
+    content:""; position:absolute; top:0; bottom:0; width:120px; left:-120px;
+    background:linear-gradient(90deg, transparent, rgba(255,157,60,.08), transparent);
+    animation: headSweep 5s ease-in-out infinite;
+  }}
+  @keyframes headSweep {{ 0% {{ left:-120px; }} 100% {{ left:110%; }} }}
+  .composer button {{ animation: sendGlow 3s ease-in-out infinite; }}
+  @keyframes sendGlow {{ 0%,100% {{ box-shadow:inset 0 1px 0 rgba(255,255,255,.45), 0 6px 18px -8px rgba(255,143,46,.75); }} 50% {{ box-shadow:inset 0 1px 0 rgba(255,255,255,.50), 0 0 28px -4px rgba(255,170,60,.95), 0 10px 24px -10px rgba(255,143,46,.70); }} }}
+  .card {{ position:relative; overflow:hidden; }}
+  .card::before {{
+    content:""; position:absolute; top:-50%; left:-30%; width:60%; height:200%;
+    background:linear-gradient(90deg, transparent, rgba(255,255,255,.03), transparent);
+    transform:rotate(12deg); animation: cardSheen 8s ease-in-out infinite;
+    pointer-events:none;
+  }}
+  @keyframes cardSheen {{ 0% {{ left:-40%; }} 100% {{ left:140%; }} }}
+  .approval {{ animation: rise .5s var(--ease) both, approvalPulse 2.8s ease-in-out infinite; }}
+  @keyframes approvalPulse {{ 0%,100% {{ box-shadow:var(--shadow-2), 0 0 30px -18px rgba(255,157,60,.8); }} 50% {{ box-shadow:var(--shadow-2), 0 0 42px -12px rgba(255,157,60,1); }} }}
+  .tools li:hover {{ transform:translateY(-2px) scale(1.03); }}
+  .reactor {{ position:relative; overflow:hidden; }}
+  .reactor::after {{
+    content:""; position:absolute; inset:auto -20% -40% -20%; height:60%;
+    background:radial-gradient(ellipse at center, rgba(255,140,40,.16), transparent 65%);
+    animation: reactorGlow 4s ease-in-out infinite alternate; pointer-events:none;
+  }}
+  @keyframes reactorGlow {{ 0% {{ opacity:.5; transform:scale(.95); }} 100% {{ opacity:1; transform:scale(1.05); }} }}
+  .top .meta .live {{ animation: livePulse 2s ease-in-out infinite; }}
+  @keyframes livePulse {{ 0%,100% {{ opacity:.75; }} 50% {{ opacity:1; text-shadow:0 0 12px rgba(255,189,107,.5); }} }}
+  .msg.pending {{ position:relative; }}
+  .msg.pending::after {{
+    content:""; display:inline-block; width:18px; height:10px; margin-left:6px; vertical-align:middle;
+    background: radial-gradient(circle, rgba(255,189,107,.9) 2px, transparent 2px) 0 50%/6px 6px no-repeat,
+                radial-gradient(circle, rgba(255,189,107,.7) 2px, transparent 2px) 6px 50%/6px 6px no-repeat,
+                radial-gradient(circle, rgba(255,189,107,.5) 2px, transparent 2px) 12px 50%/6px 6px no-repeat;
+    animation: dots 1s steps(3,end) infinite;
+  }}
+  @keyframes dots {{ 0% {{ opacity:.2; transform:translateY(0); }} 50% {{ opacity:1; transform:translateY(-1px); }} 100% {{ opacity:.2; transform:translateY(0); }} }}
   @media (prefers-reduced-motion:reduce) {{
     .orb, .orb::before, .orb::after, .sigil {{ animation:none !important; }}
     .reveal {{ opacity:1 !important; transform:none !important; }}
     .reveal.in, .msg, .approval {{ animation:none !important; }}
-    *, *::before, *::after {{ transition-duration:.01ms !important; }}
+    *, *::before, *::after {{ transition-duration:.01ms !important; animation:none !important; }}
   }}
 
 </style><link rel="icon" href="data:,"></head><body data-csrf="{csrf}">
@@ -338,7 +403,7 @@ _PAGE = """<!doctype html>
 <div class="layout">
   <aside class="rail">
     <section class="reactor">
-      <div class="orb"></div>
+      <div class="orb"><span class="ring3"></span><span class="core-dot"></span></div>
       <div class="label"><b>{model_state}</b><span>GGUF brain &middot; offline-first</span></div>
     </section>
     <section class="card"><h2>Telemetry</h2>{stats}</section>
@@ -346,6 +411,7 @@ _PAGE = """<!doctype html>
   </aside>
   <section class="stage">
     <section class="console">
+      <div class="scanline"></div>
       <div class="console-head"><h2>Console</h2><span class="hint">ask anything &middot; tools handled automatically</span></div>
       <div class="transcript" id="log">
         <div class="msg bot">Systems nominal. I'm Javes &mdash; ask me the time, the weather, to search the web, or to run a task.</div>

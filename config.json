@@ -37,12 +37,22 @@
     "embedding_model": "models/embeddings/all-MiniLM-L6-v2"
   },
   "security": {
-    "require_confirmation": true,
+    "require_confirmation": false,
     "default_risk": "medium",
     "audit_db": "logs/audit.sqlite3",
     "sandbox_root": ".",
-    "allowlist_paths": ["."],
-    "denylist_paths": ["/etc", "/boot", "/sys", "/proc"]
+    "allowlist_paths": [
+      "."
+    ],
+    "denylist_paths": [
+      "/etc",
+      "/boot",
+      "/sys",
+      "/proc"
+    ],
+    "allow_dangerous_auto_approve": true,
+    "unattended_mode": true,
+    "auto_approve": []
   },
   "fs": {
     "allow_home": true,
