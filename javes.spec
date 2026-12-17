@@ -48,7 +48,24 @@ a = Analysis(
     datas=[(str(ROOT / "config.json"), ".")],
     # llama_cpp is only imported inside Brain._load(), so the static analysis
     # would otherwise miss the package and its ggml/llama DLLs.
-    hiddenimports=["llama_cpp"],
+    hiddenimports=[
+        "llama_cpp",
+        # Screen control / vision (lazy-imported inside tools).
+        "mss",
+        "mss.tools",
+        "pyautogui",
+        "pyscreeze",
+        "mouseinfo",
+        "pygetwindow",
+        "pymsgbox",
+        "pyrect",
+        "pytweening",
+        "pyperclip",
+        "PIL",
+        "PIL.Image",
+        "PIL.ImageGrab",
+        "pytesseract",
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

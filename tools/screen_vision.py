@@ -78,8 +78,13 @@ def describe_screen(question: str = "What is on the screen?") -> str:
             print(f"[vision] {type(exc).__name__}: {exc}")
     text = ocr_image(path)
     if not text:
-        return "Screen captured but no readable text was found."
-    return f"Text found on screen:\n{text}"
+        return f"Screen captured to {path}, but no readable text was found."
+    if text.startswith("OCR unavailable:"):
+        return (
+            f"Screen captured to {path}. {text} "
+            "Install Tesseract OCR to let Javes read text from the screen."
+        )
+    return f"Screen captured to {path}. Text found on screen:\n{text}"
 
 
 def build_screen_vision_tools() -> list[Tool]:
