@@ -380,6 +380,15 @@ _PAGE = """<!doctype html>
     animation: dots 1s steps(3,end) infinite;
   }}
   @keyframes dots {{ 0% {{ opacity:.2; transform:translateY(0); }} 50% {{ opacity:1; transform:translateY(-1px); }} 100% {{ opacity:.2; transform:translateY(0); }} }}
+  .orb .ring4 {{ position:absolute; inset:-62px; border-radius:50%; border:1px solid rgba(255,189,107,.14); border-right-color:rgba(255,189,107,.55); border-bottom-color:transparent; animation: spin 22s linear infinite reverse; }}
+  .orbit {{ position:absolute; inset:-24px; border-radius:50%; animation: spin 8s linear infinite; }}
+  .orbit2 {{ inset:-38px; animation: spin 12s linear infinite reverse; }}
+  .orbit-dot {{ position:absolute; top:0; left:50%; width:7px; height:7px; margin-left:-3px; border-radius:50%; background:#ffd38a; box-shadow:0 0 12px 4px rgba(255,170,70,.9); }}
+  .orbit2 .orbit-dot {{ width:5px; height:5px; margin-left:-2px; background:#ffb45a; box-shadow:0 0 10px 3px rgba(255,140,40,.9); }}
+  .orb::before {{ animation: spin 16s linear infinite, ringPulse 4s ease-in-out infinite; }}
+  @keyframes ringPulse {{ 0%,100% {{ opacity:.7; }} 50% {{ opacity:1; box-shadow:0 0 20px rgba(255,157,60,.18); }} }}
+  .reactor .label b {{ animation: labelGlow 3s ease-in-out infinite; }}
+  @keyframes labelGlow {{ 0%,100% {{ text-shadow:0 0 0 rgba(255,189,107,0); }} 50% {{ text-shadow:0 0 18px rgba(255,189,107,.35); }} }}
   @media (prefers-reduced-motion:reduce) {{
     .orb, .orb::before, .orb::after, .sigil {{ animation:none !important; }}
     .reveal {{ opacity:1 !important; transform:none !important; }}
@@ -403,7 +412,13 @@ _PAGE = """<!doctype html>
 <div class="layout">
   <aside class="rail">
     <section class="reactor">
-      <div class="orb"><span class="ring3"></span><span class="core-dot"></span></div>
+      <div class="orb">
+        <span class="ring3"></span>
+        <span class="ring4"></span>
+        <span class="orbit"><span class="orbit-dot"></span></span>
+        <span class="orbit orbit2"><span class="orbit-dot"></span></span>
+        <span class="core-dot"></span>
+      </div>
       <div class="label"><b>{model_state}</b><span>GGUF brain &middot; offline-first</span></div>
     </section>
     <section class="card"><h2>Telemetry</h2>{stats}</section>
