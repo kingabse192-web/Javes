@@ -352,7 +352,7 @@ _PAGE = """<!doctype html>
       </div>
       <div class="approvals" id="approvals"></div>
       <form class="composer" onsubmit="return send(event)">
-        <input id="msg" placeholder="what time is it?" autocomplete="off" autofocus>
+        <input id="msg" placeholder="ask Javes... (/help for commands)" autocomplete="off" autofocus>
         <button type="submit">Send</button>
       </form>
     </section>
@@ -529,6 +529,164 @@ def _caps_html() -> str:
     return "".join(out)
 
 
+def _slash_command(app, approvals, message: str) -> str:
+    """Handle /commands from the HUD chat (no brain, no tool dispatch)."""
+    parts = message.strip().split()
+    cmd = parts[0].lower()
+    arg = message.strip()[len(parts[0]):].strip()
+    arg_lower = arg.lower()
+
+    if cmd in ("/help", "/?"):
+        return (
+            "Commands:\n"
+            "/status                 - show model/tools/memory/permissions status\n"
+            "/permissions            - show permission settings\n"
+            "/allow <tool>           - auto-approve a tool for this session\n"
+            "/unallow <tool>         - remove a tool from auto-approve\n"
+            "/deny <tool>            - block a tool for this session\n"
+            "/undeny <tool>          - unblock a tool\n"
+            "/confirm on|off         - require confirmation before tool actions\n"
+            "/roots                  - show allowed file/folder roots\n"
+            "/help                   - show this help\n\n"
+            "Notes: changes apply to this running session. Destructive actions can still "
+            "require confirmation by risk policy. File access outside allowed roots is refused."
+        )
+
+    if cmd == "/status":
+        p = getattr(app, "permissions", None)
+        policy = getattr(p, "policy", None)
+        return "\n".join([
+            f"Model: {'loaded' if app.brain.loaded else 'offline'}",
+            f"Tools: {len(app.router.tools)}",
+            f"Memories: {app.memory.long.count()}",
+            f"Pending approvals: {len(approvals.pending()) if approvals else 0}",
+            f"Emergency stop: {app.emergency.status()}",
+            f"Confirm required: {getattr(policy, 'require_confirmation', '?')}",
+        ])
+
+    if cmd in ("/permissions", "/perms", "/permission"):
+        p = getattr(app, "permissions", None)
+        if p is None:
+            return "Permission manager not available."
+        policy = p.policy
+        auto = sorted(getattr(p, "auto_approve", []) or [])
+        deny = sorted(getattr(policy, "deny_tools", []) or [])
+        pol_auto = sorted(getattr(policy, "auto_approve", []) or [])
+        med_auto = sorted(getattr(policy, "medium_auto_approve", []) or [])
+        return "\n".join([
+            "Permission settings (this session):",
+            f"- require_confirmation: {policy.require_confirmation}",
+            f"- unattended_mode: {getattr(policy, 'unattended_mode', False)}",
+            f"- allow_dangerous_auto_approve: {getattr(policy, 'allow_dangerous_auto_approve', False)}",
+            f"- auto-approve tools (manager): {', '.join(auto) if auto else '(none)'}",
+            f"- auto-approve tools (policy): {', '.join(pol_auto) if pol_auto else '(none)'}",
+            f"- medium auto-approve (policy): {', '.join(med_auto) if med_auto else '(none)'}",
+            f"- denied tools: {', '.join(deny) if deny else '(none)'}",
+            "",
+            "Use /allow <tool>, /unallow <tool>, /deny <tool>, /undeny <tool>, /confirm on|off.",
+        ])
+
+    if cmd == "/allow":
+        if not arg:
+            return "Usage: /allow <tool_name>  (example: /allow run_shell)"
+        p = app.permissions
+        name = arg.strip().lower()
+        current = set(getattr(p, "auto_approve", set()) or set())
+        if name in current:
+            return f"'{name}' is already auto-approved for this session."
+        current.add(name)
+        p.auto_approve = frozenset(current)
+        return f"Allowed/auto-approved tool '{name}' for this session. (High-risk actions may still be gated by policy.)"
+
+    if cmd in ("/unallow", "/disallow", "/remove-allow"):
+        if not arg:
+            return "Usage: /unallow <tool_name>"
+        p = app.permissions
+        name = arg.strip().lower()
+        current = set(getattr(p, "auto_approve", set()) or set())
+        if name not in current:
+            return f"'{name}' was not in the session auto-approve list."
+        current.discard(name)
+        p.auto_approve = frozenset(current)
+        return f"Removed '{name}' from session auto-approve."
+
+    if cmd == "/deny":
+        if not arg:
+            return "Usage: /deny <tool_name>  (blocks the tool)"
+        from security.permissions import PermissionPolicy
+        p = app.permissions
+        name = arg.strip().lower()
+        policy = p.policy
+        deny = set(policy.deny_tools)
+        if name in deny:
+            return f"'{name}' is already denied."
+        deny.add(name)
+        p.policy = PermissionPolicy(
+            require_confirmation=policy.require_confirmation,
+            auto_approve=policy.auto_approve,
+            deny_tools=frozenset(deny),
+            medium_auto_approve=policy.medium_auto_approve,
+            allow_dangerous_auto_approve=policy.allow_dangerous_auto_approve,
+            unattended_mode=policy.unattended_mode,
+        )
+        return f"Denied tool '{name}' for this session."
+
+    if cmd in ("/undeny", "/allowdeny-remove", "/remove-deny"):
+        if not arg:
+            return "Usage: /undeny <tool_name>"
+        from security.permissions import PermissionPolicy
+        p = app.permissions
+        name = arg.strip().lower()
+        policy = p.policy
+        deny = set(policy.deny_tools)
+        if name not in deny:
+            return f"'{name}' is not in the denied list."
+        deny.discard(name)
+        p.policy = PermissionPolicy(
+            require_confirmation=policy.require_confirmation,
+            auto_approve=policy.auto_approve,
+            deny_tools=frozenset(deny),
+            medium_auto_approve=policy.medium_auto_approve,
+            allow_dangerous_auto_approve=policy.allow_dangerous_auto_approve,
+            unattended_mode=policy.unattended_mode,
+        )
+        return f"Removed '{name}' from the denied list."
+
+    if cmd == "/confirm":
+        if arg_lower not in ("on", "off", "true", "false", "yes", "no"):
+            return "Usage: /confirm on|off"
+        from security.permissions import PermissionPolicy
+        p = app.permissions
+        policy = p.policy
+        value = arg_lower in ("on", "true", "yes")
+        p.policy = PermissionPolicy(
+            require_confirmation=value,
+            auto_approve=policy.auto_approve,
+            deny_tools=policy.deny_tools,
+            medium_auto_approve=policy.medium_auto_approve,
+            allow_dangerous_auto_approve=policy.allow_dangerous_auto_approve,
+            unattended_mode=policy.unattended_mode,
+        )
+        return f"require_confirmation set to {value} for this session."
+
+    if cmd in ("/roots", "/folders"):
+        try:
+            from tools import workspace
+            roots = workspace.roots()
+            primary = workspace.primary()
+            lines = ["Allowed file/folder roots:", f"- primary: {primary}"]
+            for r in roots:
+                if r != primary:
+                    lines.append(f"- {r}")
+            lines.append("")
+            lines.append("To add more, edit config.json fs.roots or ask Javes to use allow_root (confirmation required).")
+            return "\n".join(lines)
+        except Exception as exc:
+            return f"Could not read roots: {exc}"
+
+    return f"Unknown command '{cmd}'. Type /help for available commands."
+
+
 class ApprovalBroker:
     """Bridge permission prompts to the web HUD via the strict ApprovalManager.
 
@@ -642,6 +800,8 @@ def build_handler(app, approvals: ApprovalBroker | None = None, csrf: str = ""):
                 try:
                     if not message:
                         reply = "Say something and I'll help."
+                    elif message.startswith("/"):
+                        reply = _slash_command(app, approvals, message)
                     else:
                         with ask_lock:
                             reply = app.handle(message)

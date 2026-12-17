@@ -82,7 +82,7 @@ def test_hud_page_renders_and_preserves_content():
         "Javes", 'id="clock"', 'id="estop-state"', "EMERGENCY STOP",
         "reset-panel", "RESET EMERGENCY STOP", "Authenticate &amp; Reset",
         "GGUF brain", "Telemetry", "System", "Console", "ask anything",
-        'id="approvals"', 'id="msg"', "placeholder=\"what time is it?\"", "Send",
+        'id="approvals"', 'id="msg"', "placeholder=\"ask Javes... (/help for commands)\"", "Send",
         "Tools &middot; 42", "Activity", "CAPS", "STATS", "TOOL", "AUDIT",
         'data-csrf="TESTTOKEN"',
     ):
