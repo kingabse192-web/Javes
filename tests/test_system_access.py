@@ -118,7 +118,8 @@ def test_search_files_finds_and_skips_junk(root: Path):
     (root / "__pycache__" / "junk.py").write_text("x", encoding="utf-8")
 
     hits = sa.search_files("*.py")
-    assert hits == ["pkg/mod.py"]  # __pycache__ skipped
+    # OS-native separator is the real return value (backslash on Windows).
+    assert hits == [str(Path("pkg") / "mod.py")]  # __pycache__ skipped
     assert sa.search_files("README*") == ["README.md"]
 
 
@@ -183,7 +184,10 @@ def test_symlink_pointing_outside_is_refused(root: Path, tmp_path: Path):
 
 
 def test_run_shell_captures_stdout_and_stderr(root: Path):
-    result = sa.run_shell("echo out; echo err 1>&2; exit 3")
+    if platform.system() == "Windows":
+        result = sa.run_shell("echo out & echo err 1>&2 & exit /b 3", shell="cmd")
+    else:
+        result = sa.run_shell("echo out; echo err 1>&2; exit 3")
     assert result["returncode"] == 3
     assert "out" in result["stdout"]
     assert "err" in result["stderr"]
@@ -193,8 +197,12 @@ def test_run_shell_captures_stdout_and_stderr(root: Path):
 
 def test_run_shell_streams_lines_to_callback(root: Path):
     seen: list[tuple[str, str]] = []
-    sa.run_shell("echo first; echo second 1>&2",
-                 on_line=lambda tag, line: seen.append((tag, line.strip())))
+    if platform.system() == "Windows":
+        sa.run_shell("echo first & echo second 1>&2", shell="cmd",
+                     on_line=lambda tag, line: seen.append((tag, line.strip())))
+    else:
+        sa.run_shell("echo first; echo second 1>&2",
+                     on_line=lambda tag, line: seen.append((tag, line.strip())))
     assert ("stdout", "first") in seen
     assert ("stderr", "second") in seen
 
